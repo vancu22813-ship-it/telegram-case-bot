@@ -46,6 +46,12 @@ def change_stars(uid, amount):
 
 def menu():
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            "🚀 Открыть STARS UPGRADER",
+            web_app=WebAppInfo(
+                url="https://vancu22813-ship-it.github.io/telegram-case-bot/"
+            )
+        )],
         [InlineKeyboardButton("⭐ Баланс", callback_data="balance")],
         [InlineKeyboardButton("🎁 Бесплатный кейс", callback_data="case")],
         [InlineKeyboardButton("📋 Задание", callback_data="task")],
