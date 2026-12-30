@@ -1,9 +1,11 @@
+
 import os
 import sqlite3
 import json
 import hmac
 import hashlib
 import threading
+
 from datetime import date, datetime, timezone
 from urllib.parse import parse_qsl
 
@@ -28,10 +30,22 @@ TOKEN = os.getenv("BOT_TOKEN")
 DB = "bot.db"
 
 APP_URL = "https://vancu22813-ship-it.github.io/telegram-case-bot/"
+ALLOWED_ORIGIN = "https://vancu22813-ship-it.github.io"
 
 web = Flask(__name__)
 
 
+# CORS: разрешаем запросы с нашего сайта
+@web.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+    response.headers["Vary"] = "Origin"
+    return response
+
+
+# Создание базы данных
 def setup():
     with sqlite3.connect(DB) as con:
         con.execute("""
@@ -56,6 +70,7 @@ def add_user(uid):
 
 def get_user(uid):
     add_user(uid)
+
     with sqlite3.connect(DB) as con:
         return con.execute(
             "SELECT stars, level, task_done, last_case "
@@ -72,6 +87,7 @@ def change_stars(uid, amount):
         )
 
 
+# Проверка подлинности Telegram WebApp
 def validate_telegram_data(init_data):
     if not TOKEN or not init_data:
         return None
@@ -100,13 +116,19 @@ def validate_telegram_data(init_data):
             hashlib.sha256
         ).hexdigest()
 
-        if not hmac.compare_digest(calculated_hash, received_hash):
+        if not hmac.compare_digest(
+            calculated_hash,
+            received_hash
+        ):
             return None
 
         auth_date = int(values.get("auth_date", "0"))
         now = int(datetime.now(timezone.utc).timestamp())
 
         if auth_date <= 0 or now - auth_date > 86400:
+            return None
+
+        if auth_date > now + 60:
             return None
 
         user = json.loads(values.get("user", "{}"))
@@ -120,20 +142,32 @@ def validate_telegram_data(init_data):
         return None
 
 
+# Проверка работы сервера
 @web.route("/health")
 def health():
-    return "STARS UPGRADER server is running!"
+    return "STARS UPGRADER сервер активен!"
 
 
-@web.route("/api/balance", methods=["POST"])
+# Получение баланса
+@web.route("/api/balance", methods=["POST", "OPTIONS"])
 def api_balance():
+
+    if request.method == "OPTIONS":
+        return "", 204
+
     data = request.get_json(silent=True) or {}
-    user = validate_telegram_data(data.get("initData", ""))
+
+    user = validate_telegram_data(
+        data.get("initData", "")
+    )
 
     if not user:
-        return jsonify({"error": "Invalid Telegram data"}), 401
+        return jsonify({
+            "error": "Telegram authorization failed"
+        }), 401
 
     uid = int(user["id"])
+
     stars, level, task_done, last_case = get_user(uid)
 
     return jsonify({
@@ -142,25 +176,48 @@ def api_balance():
     })
 
 
+# Запуск веб-сервера Railway
 def start_web_server():
     port = int(os.environ.get("PORT", 8080))
-    serve(web, host="0.0.0.0", port=port)
+
+    serve(
+        web,
+        host="0.0.0.0",
+        port=port
+    )
 
 
+# Кнопки бота
 def menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(
             "🚀 Открыть STARS UPGRADER",
             web_app=WebAppInfo(url=APP_URL)
         )],
-        [InlineKeyboardButton("⭐ Баланс", callback_data="balance")],
-        [InlineKeyboardButton("🎁 Бесплатный кейс", callback_data="case")],
-        [InlineKeyboardButton("📋 Задание", callback_data="task")],
-        [InlineKeyboardButton("👥 Пригласить друга", callback_data="ref")],
-        [InlineKeyboardButton("🚀 Улучшение", callback_data="upgrade")]
+        [InlineKeyboardButton(
+            "⭐ Баланс",
+            callback_data="balance"
+        )],
+        [InlineKeyboardButton(
+            "🎁 Бесплатный кейс",
+            callback_data="case"
+        )],
+        [InlineKeyboardButton(
+            "📋 Задание",
+            callback_data="task"
+        )],
+        [InlineKeyboardButton(
+            "👥 Пригласить друга",
+            callback_data="ref"
+        )],
+        [InlineKeyboardButton(
+            "🚀 Улучшение",
+            callback_data="upgrade"
+        )]
     ])
 
 
+# Команда /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     add_user(uid)
@@ -186,16 +243,18 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(
         "🎮 Добро пожаловать в STARS UPGRADER!\n"
-        "Здесь ты можешь зарабатывать виртуальные звёзды.",
+        "Здесь ты можешь зарабатывать виртуальные очки.",
         reply_markup=menu()
     )
 
 
+# Обработка кнопок
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
 
     uid = query.from_user.id
+
     stars, level, task_done, last_case = get_user(uid)
 
     if query.data == "balance":
@@ -220,7 +279,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             msg = "🎉 Ты получил 1 виртуальное очко!"
 
-        await query.edit_message_text(msg, reply_markup=menu())
+        await query.edit_message_text(
+            msg,
+            reply_markup=menu()
+        )
 
     elif query.data == "task":
         if task_done:
@@ -235,7 +297,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             msg = "✅ Начислено 0.5 виртуального очка."
 
-        await query.edit_message_text(msg, reply_markup=menu())
+        await query.edit_message_text(
+            msg,
+            reply_markup=menu()
+        )
 
     elif query.data == "ref":
         me = await context.bot.get_me()
@@ -261,9 +326,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             msg = "Не хватает очков. Нужно 5."
 
-        await query.edit_message_text(msg, reply_markup=menu())
+        await query.edit_message_text(
+            msg,
+            reply_markup=menu()
+        )
 
 
+# Главная функция
 def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN не найден!")
