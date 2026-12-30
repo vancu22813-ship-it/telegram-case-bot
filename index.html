@@ -1,0 +1,171 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARS UPGRADER</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #071629;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+header {
+  text-align: center;
+  padding: 25px 15px;
+  font-size: 25px;
+  font-weight: bold;
+  color: #ff963d;
+}
+.balance {
+  background: linear-gradient(135deg,#183754,#10243c);
+  margin: 15px;
+  padding: 25px;
+  border-radius: 18px;
+  text-align: center;
+}
+.balance small { color: #9db4ca; }
+.amount {
+  font-size: 36px;
+  color: #ff963d;
+  margin-top: 12px;
+}
+nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 15px;
+}
+button {
+  border: 0;
+  border-radius: 14px;
+  background: #19334e;
+  color: white;
+  padding: 20px 10px;
+  font-size: 16px;
+  cursor: pointer;
+}
+button span {
+  display: block;
+  font-size: 25px;
+  margin-bottom: 9px;
+}
+#content {
+  margin: 15px;
+  padding: 20px;
+  border-radius: 16px;
+  background: #10243b;
+  min-height: 130px;
+}
+h2 { color: #ff963d; }
+.item {
+  background: #1b3550;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 10px 0;
+}
+.orange {
+  background: #ff963d;
+  color: #10243b;
+  padding: 10px 16px;
+  font-weight: bold;
+  margin-top: 10px;
+}
+footer {
+  text-align: center;
+  color: #7891aa;
+  font-size: 12px;
+  padding: 20px;
+}
+</style>
+</head>
+<body>
+<header>⭐ STARS UPGRADER</header>
+
+<div class="balance">
+  <small>ТВОЙ ИГРОВОЙ БАЛАНС</small>
+  <div class="amount">⭐ <b id="stars">0</b></div>
+</div>
+
+<nav>
+  <button onclick="show('balance')"><span>⭐</span>Баланс</button>
+  <button onclick="show('tasks')"><span>📋</span>Задания</button>
+  <button onclick="show('upgrade')"><span>🚀</span>Апгрейды</button>
+  <button onclick="show('games')"><span>🎮</span>Игры</button>
+  <button onclick="show('partner')"><span>🤝</span>Партнёрка</button>
+</nav>
+
+<div id="content">
+  <h2>Добро пожаловать!</h2>
+  Выбери нужный раздел.
+</div>
+
+<footer>STARS UPGRADER © 2026</footer>
+
+<script>
+let stars = 0;
+
+function show(section) {
+  const content = document.getElementById("content");
+
+  if (section === "balance") {
+    content.innerHTML = `
+      <h2>⭐ Баланс</h2>
+      Твой баланс: ${stars} виртуальных очков
+    `;
+  }
+
+  if (section === "tasks") {
+    content.innerHTML = `
+      <h2>📋 Задания</h2>
+      <div class="item">Подписаться на TikTok<br>Награда: 2 ⭐</div>
+      <div class="item">Подписаться на YouTube<br>Награда: 2 ⭐</div>
+      <div class="item">Поделиться рекламой<br>Награда: 2 ⭐</div>
+      <p>Выполнение проверяется администратором.</p>
+    `;
+  }
+
+  if (section === "upgrade") {
+    content.innerHTML = `
+      <h2>🚀 Апгрейды</h2>
+      <div class="item">
+        Улучшение игрового уровня<br>
+        Стоимость: 5 ⭐<br>
+        <button class="orange" onclick="upgrade()">Улучшить</button>
+      </div>
+    `;
+  }
+
+  if (section === "games") {
+    content.innerHTML = `
+      <h2>🎮 Игры</h2>
+      <div class="item">Викторина</div>
+      <div class="item">Угадай число — без ставок</div>
+    `;
+  }
+
+  if (section === "partner") {
+    content.innerHTML = `
+      <h2>🤝 Партнёрка</h2>
+      Приглашай аудиторию и смотри статистику.
+      <div class="item">Партнёрская программа скоро появится.</div>
+    `;
+  }
+}
+
+function upgrade() {
+  if (stars >= 5) {
+    stars -= 5;
+    document.getElementById("stars").textContent = stars;
+    show("upgrade");
+    alert("Уровень улучшен!");
+  } else {
+    alert("Недостаточно виртуальных очков!");
+  }
+}
+</script>
+</body>
+</html>
