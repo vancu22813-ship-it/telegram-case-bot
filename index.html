@@ -5,14 +5,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>STARS UPGRADER</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
 <style>
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   background: #071629;
   color: white;
   font-family: Arial, sans-serif;
 }
+
 header {
   text-align: center;
   padding: 25px 15px;
@@ -20,6 +25,7 @@ header {
   font-weight: bold;
   color: #ff963d;
 }
+
 .balance {
   background: linear-gradient(135deg,#183754,#10243c);
   margin: 15px;
@@ -27,18 +33,27 @@ header {
   border-radius: 18px;
   text-align: center;
 }
+
 .balance small { color: #9db4ca; }
+
 .amount {
   font-size: 36px;
   color: #ff963d;
   margin-top: 12px;
 }
+
+#level {
+  margin-top: 10px;
+  color: #9db4ca;
+}
+
 nav {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
   padding: 15px;
 }
+
 button {
   border: 0;
   border-radius: 14px;
@@ -48,11 +63,13 @@ button {
   font-size: 16px;
   cursor: pointer;
 }
+
 button span {
   display: block;
   font-size: 25px;
   margin-bottom: 9px;
 }
+
 #content {
   margin: 15px;
   padding: 20px;
@@ -60,42 +77,64 @@ button span {
   background: #10243b;
   min-height: 130px;
 }
+
 h2 { color: #ff963d; }
+
 .item {
   background: #1b3550;
   border-radius: 12px;
   padding: 14px;
   margin: 10px 0;
 }
-.orange {
-  background: #ff963d;
-  color: #10243b;
-  padding: 10px 16px;
-  font-weight: bold;
-  margin-top: 10px;
-}
+
 footer {
   text-align: center;
   color: #7891aa;
   font-size: 12px;
   padding: 20px;
 }
+
+.status {
+  text-align: center;
+  color: #9db4ca;
+  font-size: 13px;
+  padding: 5px;
+}
 </style>
 </head>
+
 <body>
+
 <header>⭐ STARS UPGRADER</header>
 
 <div class="balance">
   <small>ТВОЙ ИГРОВОЙ БАЛАНС</small>
-  <div class="amount">⭐ <b id="stars">0</b></div>
+  <div class="amount">⭐ <b id="stars">...</b></div>
+  <div id="level">Загрузка уровня...</div>
 </div>
 
+<div class="status" id="status">Подключение к серверу...</div>
+
 <nav>
-  <button onclick="show('balance')"><span>⭐</span>Баланс</button>
-  <button onclick="show('tasks')"><span>📋</span>Задания</button>
-  <button onclick="show('upgrade')"><span>🚀</span>Апгрейды</button>
-  <button onclick="show('games')"><span>🎮</span>Игры</button>
-  <button onclick="show('partner')"><span>🤝</span>Партнёрка</button>
+  <button onclick="show('balance')">
+    <span>⭐</span>Баланс
+  </button>
+
+  <button onclick="show('tasks')">
+    <span>📋</span>Задания
+  </button>
+
+  <button onclick="show('upgrade')">
+    <span>🚀</span>Апгрейды
+  </button>
+
+  <button onclick="show('games')">
+    <span>🎮</span>Игры
+  </button>
+
+  <button onclick="show('partner')">
+    <span>🤝</span>Партнёрка
+  </button>
 </nav>
 
 <div id="content">
@@ -106,7 +145,60 @@ footer {
 <footer>STARS UPGRADER © 2026</footer>
 
 <script>
+const tg = window.Telegram.WebApp;
+
+tg.ready();
+tg.expand();
+
 let stars = 0;
+let level = 1;
+
+const API_URL =
+"https://content-trust-production-d70f5d04.up.railway.app/api/balance";
+
+async function loadBalance() {
+  const status = document.getElementById("status");
+
+  if (!tg.initData) {
+    status.textContent =
+      "Открой приложение через Telegram, нажав кнопку бота.";
+    document.getElementById("stars").textContent = "—";
+    return;
+  }
+
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        initData: tg.initData
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error("Ошибка авторизации: " + response.status);
+    }
+
+    const data = await response.json();
+
+    stars = data.balance;
+    level = data.level;
+
+    document.getElementById("stars").textContent = stars;
+    document.getElementById("level").textContent =
+      "🚀 Уровень: " + level;
+
+    status.textContent = "✅ Баланс загружен из базы данных";
+
+  } catch (error) {
+    status.textContent =
+      "Не удалось загрузить баланс. Попробуй позже.";
+    document.getElementById("stars").textContent = "—";
+    console.error(error);
+  }
+}
 
 function show(section) {
   const content = document.getElementById("content");
@@ -115,16 +207,20 @@ function show(section) {
     content.innerHTML = `
       <h2>⭐ Баланс</h2>
       Твой баланс: ${stars} виртуальных очков
+      <br><br>
+      Уровень: ${level}
+      <br><br>
+      <button onclick="loadBalance()">Обновить баланс</button>
     `;
   }
 
   if (section === "tasks") {
     content.innerHTML = `
       <h2>📋 Задания</h2>
-      <div class="item">Подписаться на TikTok<br>Награда: 2 ⭐</div>
-      <div class="item">Подписаться на YouTube<br>Награда: 2 ⭐</div>
-      <div class="item">Поделиться рекламой<br>Награда: 2 ⭐</div>
-      <p>Выполнение проверяется администратором.</p>
+      <div class="item">Подписаться на TikTok</div>
+      <div class="item">Подписаться на YouTube</div>
+      <div class="item">Поделиться рекламой</div>
+      <p>Проверка заданий будет добавлена позже.</p>
     `;
   }
 
@@ -132,9 +228,10 @@ function show(section) {
     content.innerHTML = `
       <h2>🚀 Апгрейды</h2>
       <div class="item">
-        Улучшение игрового уровня<br>
-        Стоимость: 5 ⭐<br>
-        <button class="orange" onclick="upgrade()">Улучшить</button>
+        Улучшение игрового уровня
+        <br>
+        Стоимость: 5 ⭐
+        <p>Скоро будет подключено к серверу.</p>
       </div>
     `;
   }
@@ -142,7 +239,7 @@ function show(section) {
   if (section === "games") {
     content.innerHTML = `
       <h2>🎮 Игры</h2>
-      <div class="item">Викторина</div>
+      <div class="item">Викторина — скоро</div>
       <div class="item">Угадай число — без ставок</div>
     `;
   }
@@ -150,22 +247,16 @@ function show(section) {
   if (section === "partner") {
     content.innerHTML = `
       <h2>🤝 Партнёрка</h2>
-      Приглашай аудиторию и смотри статистику.
-      <div class="item">Партнёрская программа скоро появится.</div>
+      <div class="item">
+        Партнёрская программа скоро появится.
+      </div>
     `;
   }
 }
 
-function upgrade() {
-  if (stars >= 5) {
-    stars -= 5;
-    document.getElementById("stars").textContent = stars;
-    show("upgrade");
-    alert("Уровень улучшен!");
-  } else {
-    alert("Недостаточно виртуальных очков!");
-  }
-}
+loadBalance();
 </script>
+
 </body>
 </html>
+
