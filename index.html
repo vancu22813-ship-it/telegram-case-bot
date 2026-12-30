@@ -3,260 +3,689 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>STARS UPGRADER</title>
-
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-
 <style>
-* { box-sizing: border-box; }
-
+:root {
+  --bg:#0b1020;
+  --panel:#151d32;
+  --panel2:#202b45;
+  --orange:#ff9d32;
+  --text:#ffffff;
+  --muted:#9ba9c2;
+  --green:#39c98a;
+  --red:#ff6262;
+}
+* {box-sizing:border-box}
 body {
-  margin: 0;
-  background: #071629;
-  color: white;
-  font-family: Arial, sans-serif;
+  margin:0;
+  padding:18px 15px 100px;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Arial,sans-serif;
 }
-
 header {
-  text-align: center;
-  padding: 25px 15px;
-  font-size: 25px;
-  font-weight: bold;
-  color: #ff963d;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:20px;
 }
-
+.logo {font-size:20px;font-weight:900}
+.logo span {color:var(--orange)}
+.card {
+  background:var(--panel);
+  border:1px solid #26334e;
+  border-radius:18px;
+  padding:17px;
+  margin-bottom:14px;
+}
 .balance {
-  background: linear-gradient(135deg,#183754,#10243c);
-  margin: 15px;
-  padding: 25px;
-  border-radius: 18px;
-  text-align: center;
+  background:linear-gradient(135deg,#26385c,#17233d);
+  text-align:center;
+  padding:25px 15px;
 }
-
-.balance small { color: #9db4ca; }
-
+.balance small {color:var(--muted)}
 .amount {
-  font-size: 36px;
-  color: #ff963d;
-  margin-top: 12px;
+  font-size:38px;
+  font-weight:bold;
+  color:var(--orange);
+  margin:10px 0;
 }
-
-#level {
-  margin-top: 10px;
-  color: #9db4ca;
-}
-
-nav {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  padding: 15px;
-}
-
+h2 {font-size:19px;margin:5px 0 15px}
+h3 {font-size:16px;margin:8px 0}
+p {color:var(--muted);font-size:13px;line-height:1.5}
 button {
-  border: 0;
-  border-radius: 14px;
-  background: #19334e;
-  color: white;
-  padding: 20px 10px;
-  font-size: 16px;
-  cursor: pointer;
+  background:var(--orange);
+  color:#151515;
+  border:0;
+  border-radius:12px;
+  padding:12px 14px;
+  font-weight:bold;
+  font-size:14px;
+  cursor:pointer;
 }
-
-button span {
-  display: block;
-  font-size: 25px;
-  margin-bottom: 9px;
+button:disabled {opacity:.45;cursor:default}
+button.secondary {
+  background:var(--panel2);
+  color:white;
+  border:1px solid #34435e;
 }
-
-#content {
-  margin: 15px;
-  padding: 20px;
-  border-radius: 16px;
-  background: #10243b;
-  min-height: 130px;
+button.danger {background:#7e303b;color:white}
+button.green {background:var(--green);color:#08271b}
+input,textarea {
+  width:100%;
+  background:#0e172a;
+  color:white;
+  border:1px solid #35435d;
+  border-radius:10px;
+  padding:12px;
+  margin:6px 0 12px;
+  font-size:14px;
 }
-
-h2 { color: #ff963d; }
-
-.item {
-  background: #1b3550;
-  border-radius: 12px;
-  padding: 14px;
-  margin: 10px 0;
+textarea {min-height:65px;resize:vertical}
+.item-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
 }
-
-footer {
-  text-align: center;
-  color: #7891aa;
-  font-size: 12px;
-  padding: 20px;
+.gift {
+  background:var(--panel);
+  border:1px solid #293650;
+  border-radius:15px;
+  padding:15px 10px;
+  text-align:center;
 }
-
-.status {
-  text-align: center;
-  color: #9db4ca;
-  font-size: 13px;
-  padding: 5px;
+.gift .emoji {font-size:35px;margin:5px}
+.gift .price {color:var(--orange);font-weight:bold;margin:8px}
+.gift button {width:100%;padding:10px 5px}
+.nav {
+  position:fixed;
+  bottom:0;left:0;right:0;
+  display:flex;
+  justify-content:space-around;
+  background:#111a2d;
+  border-top:1px solid #293650;
+  padding:10px 3px calc(10px + env(safe-area-inset-bottom));
+  z-index:5;
+}
+.nav button {
+  background:none;
+  color:var(--muted);
+  padding:8px 5px;
+  font-size:11px;
+  flex:1;
+}
+.nav button.active {color:var(--orange)}
+.nav span {display:block;font-size:19px;margin-bottom:4px}
+.page {display:none}
+.page.active {display:block}
+.row {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+}
+.muted {color:var(--muted)}
+.small {font-size:12px}
+.tag {
+  display:inline-block;
+  padding:5px 9px;
+  border-radius:8px;
+  background:#273650;
+  color:#dce7ff;
+  font-size:11px;
+}
+.collection-item {
+  background:var(--panel2);
+  padding:12px;
+  border-radius:12px;
+  text-align:center;
+}
+.collection-item .emoji {font-size:29px}
+hr {border:0;border-top:1px solid #293650;margin:14px 0}
+.notice {color:var(--orange);font-size:13px}
+.hidden {display:none!important}
+button.full {width:100%;margin-top:5px}
+.actions {display:flex;gap:8px;flex-wrap:wrap}
+.actions button {flex:1}
+.user-row {
+  padding:12px 0;
+  border-bottom:1px solid #293650;
 }
 </style>
 </head>
-
 <body>
 
-<header>⭐ STARS UPGRADER</header>
+<header>
+  <div class="logo">⭐ STARS <span>UPGRADER</span></div>
+  <div class="tag" id="levelTag">Уровень 1</div>
+</header>
 
-<div class="balance">
-  <small>ТВОЙ ИГРОВОЙ БАЛАНС</small>
-  <div class="amount">⭐ <b id="stars">...</b></div>
-  <div id="level">Загрузка уровня...</div>
-</div>
+<div id="loading" class="card">Загружаем твой профиль...</div>
+<div id="error" class="card hidden"></div>
 
-<div class="status" id="status">Подключение к серверу...</div>
+<main id="app" class="hidden">
 
-<nav>
-  <button onclick="show('balance')">
-    <span>⭐</span>Баланс
-  </button>
+  <!-- ГЛАВНАЯ -->
+  <section id="home" class="page active">
+    <div class="card balance">
+      <small>Твой баланс</small>
+      <div class="amount">⭐ <span id="balance">0</span></div>
+      <div class="muted small">Виртуальные звёзды STARS UPGRADER</div>
+    </div>
 
-  <button onclick="show('tasks')">
-    <span>📋</span>Задания
-  </button>
+    <div class="card">
+      <h2>Добро пожаловать!</h2>
+      <p>Собирай звёзды, выполняй задания и пополняй свою коллекцию подарков.</p>
+      <div class="actions">
+        <button onclick="showPage('gifts')">🎁 Подарки</button>
+        <button class="secondary" onclick="showPage('profile')">👤 Профиль</button>
+      </div>
+    </div>
 
-  <button onclick="show('upgrade')">
-    <span>🚀</span>Апгрейды
-  </button>
+    <div class="card">
+      <h2>Ежедневный бонус</h2>
+      <p>Забирай одну звезду раз в 24 часа.</p>
+      <button class="full" onclick="claimDaily()">⭐ Получить бонус</button>
+    </div>
 
-  <button onclick="show('games')">
-    <span>🎮</span>Игры
-  </button>
+    <div class="card">
+      <h2>Твоя коллекция</h2>
+      <div id="homeCollection" class="item-grid"></div>
+      <button class="secondary full" onclick="showPage('profile')">Открыть коллекцию</button>
+    </div>
+  </section>
 
-  <button onclick="show('partner')">
-    <span>🤝</span>Партнёрка
-  </button>
+  <!-- ПОДАРКИ -->
+  <section id="gifts" class="page">
+    <h2>🎁 Каталог подарков</h2>
+    <p>Выбирай виртуальные подарки за звёзды. Каждый купленный подарок останется в твоей коллекции.</p>
+    <div id="giftCatalog" class="item-grid"></div>
+  </section>
+
+  <!-- ПРОФИЛЬ -->
+  <section id="profile" class="page">
+    <h2>👤 Мой профиль</h2>
+    <div class="card">
+      <div class="row">
+        <h3 id="profileName">Пользователь</h3>
+        <span class="tag" id="profileLevel">Уровень 1</span>
+      </div>
+      <p id="profileId"></p>
+      <hr>
+      <div class="row">
+        <span>Баланс</span>
+        <strong id="profileStars">⭐ 0</strong>
+      </div>
+      <div class="row">
+        <span>Приглашено друзей</span>
+        <strong id="profileReferrals">0</strong>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🎁 Моя коллекция</h2>
+      <div id="myCollection" class="item-grid"></div>
+    </div>
+  </section>
+
+  <!-- ЗАДАНИЯ -->
+  <section id="tasks" class="page">
+    <h2>📋 Задания</h2>
+    <p>Выполняй задания и отправляй заявку. Награда начисляется после проверки администратором.</p>
+    <div id="tasksList"></div>
+  </section>
+
+  <!-- РЕФЕРАЛЫ -->
+  <section id="referrals" class="page">
+    <h2>👥 Реферальная система</h2>
+    <div class="card">
+      <h3>Приглашай друзей</h3>
+      <p>За нового пользователя, пришедшего по твоей ссылке, начисляется 2 виртуальные звезды.</p>
+      <div class="row">
+        <span>Твои приглашения</span>
+        <strong id="refCount">0</strong>
+      </div>
+      <hr>
+      <input id="refLink" readonly>
+      <button class="full" onclick="copyReferral()">📋 Скопировать ссылку</button>
+      <button class="secondary full" onclick="shareReferral()">Поделиться ссылкой</button>
+    </div>
+  </section>
+
+  <!-- АДМИНКА -->
+  <section id="admin" class="page">
+    <h2>🛡 Админ-панель</h2>
+
+    <div class="card">
+      <h3>Пользователи</h3>
+      <button class="full" onclick="loadAdminUsers()">Обновить список</button>
+      <div id="adminUsers"></div>
+    </div>
+
+    <div class="card">
+      <h3>Начислить звёзды</h3>
+      <label class="small">ID пользователя</label>
+      <input id="addUserId" type="number" placeholder="Telegram ID">
+      <label class="small">Количество звёзд</label>
+      <input id="addAmount" type="number" min="1" placeholder="Например, 100">
+      <button class="full" onclick="addStars()">Начислить</button>
+    </div>
+
+    <div class="card">
+      <h3>Создать задание</h3>
+      <input id="taskTitle" placeholder="Название задания">
+      <textarea id="taskDescription" placeholder="Описание задания"></textarea>
+      <input id="taskReward" type="number" min="1" value="2" placeholder="Награда">
+      <input id="taskLink" placeholder="Ссылка на задание">
+      <button class="full" onclick="createTask()">Создать задание</button>
+    </div>
+
+    <div class="card">
+      <h3>Проверка заявок</h3>
+      <button class="full" onclick="loadPending()">Обновить заявки</button>
+      <div id="pendingTasks"></div>
+    </div>
+
+    <div class="card">
+      <h3>Удалить задание</h3>
+      <input id="deleteTaskId" type="number" placeholder="ID задания">
+      <button class="danger full" onclick="deleteTask()">Удалить</button>
+    </div>
+
+    <div class="card">
+      <h3>Профиль пользователя</h3>
+      <input id="inspectUserId" type="number" placeholder="Telegram ID">
+      <button class="full" onclick="inspectUser()">Открыть профиль</button>
+      <div id="inspectedProfile"></div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="nav">
+  <button class="active" data-page="home" onclick="showPage('home')"><span>🏠</span>Главная</button>
+  <button data-page="gifts" onclick="showPage('gifts')"><span>🎁</span>Подарки</button>
+  <button data-page="profile" onclick="showPage('profile')"><span>👤</span>Профиль</button>
+  <button data-page="tasks" onclick="showPage('tasks')"><span>📋</span>Задания</button>
+  <button data-page="referrals" onclick="showPage('referrals')"><span>👥</span>Друзья</button>
+  <button id="adminNav" class="hidden" data-page="admin" onclick="showPage('admin')"><span>🛡</span>Админ</button>
 </nav>
-
-<div id="content">
-  <h2>Добро пожаловать!</h2>
-  Выбери нужный раздел.
-</div>
-
-<footer>STARS UPGRADER © 2026</footer>
 
 <script>
 const tg = window.Telegram.WebApp;
-
 tg.ready();
 tg.expand();
 
-let stars = 0;
-let level = 1;
+const API = "https://content-trust-production-d70f5d04.up.railway.app";
+const ADMIN_ID = 8956416314;
 
-const API_URL =
-"https://content-trust-production-d70f5d04.up.railway.app/api/balance";
+let me = null;
+let botUsername = "StarNFTClub2027Bot";
 
-async function loadBalance() {
-  const status = document.getElementById("status");
+const gifts = {
+  bear:{name:"Мишка",emoji:"🧸",price:15},
+  heart:{name:"Сердечко",emoji:"❤️",price:15},
+  gift:{name:"Подарок",emoji:"🎁",price:25},
+  rose:{name:"Роза",emoji:"🌹",price:25},
+  cake:{name:"Торт",emoji:"🎂",price:50},
+  rocket:{name:"Ракета",emoji:"🚀",price:50},
+  trophy:{name:"Кубок",emoji:"🏆",price:100},
+  ring:{name:"Колечко",emoji:"💍",price:100}
+};
 
-  if (!tg.initData) {
-    status.textContent =
-      "Открой приложение через Telegram, нажав кнопку бота.";
-    document.getElementById("stars").textContent = "—";
-    return;
+async function api(path, data={}) {
+  const response = await fetch(API + path, {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      ...data,
+      initData:tg.initData
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "Ошибка сервера");
+  }
+  return result;
+}
+
+function message(text) {
+  if (tg.showAlert) tg.showAlert(text);
+  else alert(text);
+}
+
+function showPage(page) {
+  document.querySelectorAll(".page").forEach(el => el.classList.remove("active"));
+  document.getElementById(page).classList.add("active");
+
+  document.querySelectorAll(".nav button").forEach(el => {
+    el.classList.toggle("active", el.dataset.page === page);
+  });
+
+  if (page === "tasks") loadTasks();
+  if (page === "admin") {
+    loadAdminUsers();
+    loadPending();
+  }
+}
+
+function renderCollection(items) {
+  if (!items || !items.length) {
+    return '<p class="muted">Пока подарков нет.</p>';
   }
 
-  try {
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        initData: tg.initData
-      })
-    });
+  return items.map(item => `
+    <div class="collection-item">
+      <div class="emoji">${item.emoji}</div>
+      <strong>${escapeHtml(item.name)}</strong>
+      <p>Количество: ${item.quantity}</p>
+    </div>
+  `).join("");
+}
 
-    if (!response.ok) {
-      throw new Error("Ошибка авторизации: " + response.status);
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  }[c]));
+}
+
+function renderGiftCatalog() {
+  document.getElementById("giftCatalog").innerHTML =
+    Object.entries(gifts).map(([key,gift]) => `
+      <div class="gift">
+        <div class="emoji">${gift.emoji}</div>
+        <h3>${gift.name}</h3>
+        <div class="price">⭐ ${gift.price}</div>
+        <button onclick="buyGift('${key}')">Получить</button>
+      </div>
+    `).join("");
+}
+
+function renderUser(data) {
+  me = data;
+
+  document.getElementById("balance").textContent = data.stars;
+  document.getElementById("levelTag").textContent = "Уровень " + data.level;
+  document.getElementById("profileName").textContent =
+    data.first_name || data.username || "Пользователь";
+  document.getElementById("profileId").textContent = "ID: " + data.id;
+  document.getElementById("profileLevel").textContent = "Уровень " + data.level;
+  document.getElementById("profileStars").textContent = "⭐ " + data.stars;
+  document.getElementById("profileReferrals").textContent = data.referrals;
+  document.getElementById("refCount").textContent = data.referrals;
+
+  const collection = renderCollection(data.gifts);
+  document.getElementById("myCollection").innerHTML = collection;
+  document.getElementById("homeCollection").innerHTML = collection;
+
+  const link = `https://t.me/${botUsername}?start=ref_${data.id}`;
+  document.getElementById("refLink").value = link;
+
+  if (Number(data.id) === ADMIN_ID) {
+    document.getElementById("adminNav").classList.remove("hidden");
+  }
+
+  document.getElementById("loading").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+}
+
+async function loadData() {
+  try {
+    if (!tg.initData) {
+      throw new Error("Открой приложение через Telegram, нажав кнопку в боте.");
     }
 
-    const data = await response.json();
-
-    stars = data.balance;
-    level = data.level;
-
-    document.getElementById("stars").textContent = stars;
-    document.getElementById("level").textContent =
-      "🚀 Уровень: " + level;
-
-    status.textContent = "✅ Баланс загружен из базы данных";
-
-  } catch (error) {
-    status.textContent =
-      "Не удалось загрузить баланс. Попробуй позже.";
-    document.getElementById("stars").textContent = "—";
-    console.error(error);
+    const data = await api("/api/data");
+    renderUser(data);
+    renderGiftCatalog();
+  } catch(error) {
+    document.getElementById("loading").classList.add("hidden");
+    document.getElementById("error").classList.remove("hidden");
+    document.getElementById("error").textContent = error.message;
   }
 }
 
-function show(section) {
-  const content = document.getElementById("content");
+async function refreshData() {
+  const data = await api("/api/data");
+  renderUser(data);
+}
 
-  if (section === "balance") {
-    content.innerHTML = `
-      <h2>⭐ Баланс</h2>
-      Твой баланс: ${stars} виртуальных очков
-      <br><br>
-      Уровень: ${level}
-      <br><br>
-      <button onclick="loadBalance()">Обновить баланс</button>
-    `;
-  }
+async function buyGift(key) {
+  const gift = gifts[key];
+  if (!confirm(`Получить ${gift.name} за ${gift.price} звёзд?`)) return;
 
-  if (section === "tasks") {
-    content.innerHTML = `
-      <h2>📋 Задания</h2>
-      <div class="item">Подписаться на TikTok</div>
-      <div class="item">Подписаться на YouTube</div>
-      <div class="item">Поделиться рекламой</div>
-      <p>Проверка заданий будет добавлена позже.</p>
-    `;
-  }
-
-  if (section === "upgrade") {
-    content.innerHTML = `
-      <h2>🚀 Апгрейды</h2>
-      <div class="item">
-        Улучшение игрового уровня
-        <br>
-        Стоимость: 5 ⭐
-        <p>Скоро будет подключено к серверу.</p>
-      </div>
-    `;
-  }
-
-  if (section === "games") {
-    content.innerHTML = `
-      <h2>🎮 Игры</h2>
-      <div class="item">Викторина — скоро</div>
-      <div class="item">Угадай число — без ставок</div>
-    `;
-  }
-
-  if (section === "partner") {
-    content.innerHTML = `
-      <h2>🤝 Партнёрка</h2>
-      <div class="item">
-        Партнёрская программа скоро появится.
-      </div>
-    `;
+  try {
+    await api("/api/gift/redeem", {gift:key});
+    await refreshData();
+    message("Подарок добавлен в твою коллекцию! 🎁");
+  } catch(error) {
+    message(error.message);
   }
 }
 
-loadBalance();
+async function claimDaily() {
+  try {
+    await api("/api/daily");
+    await refreshData();
+    message("Ты получил одну звезду! ⭐");
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function loadTasks() {
+  try {
+    const result = await api("/api/tasks");
+    const container = document.getElementById("tasksList");
+
+    if (!result.tasks.length) {
+      container.innerHTML = '<div class="card">Пока нет доступных заданий.</div>';
+      return;
+    }
+
+    container.innerHTML = result.tasks.map(task => {
+      const status = task.status;
+      let button = "";
+
+      if (status === "pending") {
+        button = '<button class="secondary" disabled>На проверке</button>';
+      } else if (status === "approved") {
+        button = '<button class="green" disabled>Выполнено</button>';
+      } else {
+        button = `<button onclick="submitTask(${task.id})">Отправить на проверку</button>`;
+      }
+
+      return `
+        <div class="card">
+          <h3>${escapeHtml(task.title)}</h3>
+          <p>${escapeHtml(task.description)}</p>
+          <p>Награда: <strong style="color:var(--orange)">⭐ ${task.reward}</strong></p>
+          ${task.link ? `<p><a style="color:var(--orange)" href="${escapeHtml(task.link)}" target="_blank">Открыть задание</a></p>` : ""}
+          ${button}
+        </div>
+      `;
+    }).join("");
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function submitTask(id) {
+  try {
+    await api("/api/task/submit", {task_id:id});
+    message("Заявка отправлена администратору.");
+    loadTasks();
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function copyReferral() {
+  const value = document.getElementById("refLink").value;
+  try {
+    await navigator.clipboard.writeText(value);
+    message("Ссылка скопирована!");
+  } catch(error) {
+    message("Не удалось скопировать ссылку.");
+  }
+}
+
+function shareReferral() {
+  const link = document.getElementById("refLink").value;
+  const text = encodeURIComponent("Присоединяйся к STARS UPGRADER!");
+  const url = encodeURIComponent(link);
+  const shareUrl = `https://t.me/share/url?url=${url}&text=${text}`;
+
+  if (tg.openTelegramLink) tg.openTelegramLink(shareUrl);
+  else window.open(shareUrl, "_blank");
+}
+
+// АДМИНКА
+
+async function loadAdminUsers() {
+  try {
+    const result = await api("/api/admin/users");
+    const container = document.getElementById("adminUsers");
+
+    if (!result.users.length) {
+      container.innerHTML = "<p>Пользователей пока нет.</p>";
+      return;
+    }
+
+    container.innerHTML = result.users.map(user => `
+      <div class="user-row">
+        <div class="row">
+          <strong>${escapeHtml(user.first_name || user.username || "Пользователь")}</strong>
+          <span>⭐ ${user.stars}</span>
+        </div>
+        <p>ID: ${user.id} · Уровень ${user.level}</p>
+        <button class="secondary" onclick="openUser(${user.id})">Открыть профиль</button>
+      </div>
+    `).join("");
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function openUser(id) {
+  document.getElementById("inspectUserId").value = id;
+  await inspectUser();
+}
+
+async function inspectUser() {
+  const id = document.getElementById("inspectUserId").value;
+
+  try {
+    const user = await api("/api/admin/user", {user_id:id});
+    document.getElementById("inspectedProfile").innerHTML = `
+      <hr>
+      <h3>${escapeHtml(user.first_name || user.username || "Пользователь")}</h3>
+      <p>ID: ${user.id}</p>
+      <p>Баланс: ⭐ ${user.stars}</p>
+      <p>Уровень: ${user.level}</p>
+      <p>Приглашено: ${user.referrals}</p>
+      <h3>Подарки</h3>
+      <div class="item-grid">${renderCollection(user.gifts)}</div>
+    `;
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function addStars() {
+  const user_id = document.getElementById("addUserId").value;
+  const amount = document.getElementById("addAmount").value;
+
+  try {
+    await api("/api/admin/add-stars", {user_id,amount});
+    message("Звёзды начислены!");
+    loadAdminUsers();
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function createTask() {
+  const title = document.getElementById("taskTitle").value.trim();
+  const description = document.getElementById("taskDescription").value.trim();
+  const reward = document.getElementById("taskReward").value;
+  const link = document.getElementById("taskLink").value.trim();
+
+  try {
+    await api("/api/admin/task/create", {
+      title,description,reward,link
+    });
+    message("Задание создано!");
+    document.getElementById("taskTitle").value = "";
+    document.getElementById("taskDescription").value = "";
+    document.getElementById("taskLink").value = "";
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function deleteTask() {
+  const task_id = document.getElementById("deleteTaskId").value;
+  if (!confirm("Удалить это задание?")) return;
+
+  try {
+    await api("/api/admin/task/delete", {task_id});
+    message("Задание удалено.");
+    document.getElementById("deleteTaskId").value = "";
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function loadPending() {
+  try {
+    const result = await api("/api/admin/task/pending");
+    const container = document.getElementById("pendingTasks");
+
+    if (!result.submissions.length) {
+      container.innerHTML = "<p>Новых заявок нет.</p>";
+      return;
+    }
+
+    container.innerHTML = result.submissions.map(item => `
+      <div class="user-row">
+        <strong>${escapeHtml(item.title)}</strong>
+        <p>Пользователь: ${item.user_id}</p>
+        <p>Награда: ⭐ ${item.reward}</p>
+        <div class="actions">
+          <button class="green" onclick="reviewTask(${item.id},true)">Одобрить</button>
+          <button class="danger" onclick="reviewTask(${item.id},false)">Отклонить</button>
+        </div>
+      </div>
+    `).join("");
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+async function reviewTask(id, approve) {
+  try {
+    await api("/api/admin/task/review", {
+      submission_id:id,
+      approve
+    });
+    message(approve ? "Заявка одобрена." : "Заявка отклонена.");
+    loadPending();
+  } catch(error) {
+    message(error.message);
+  }
+}
+
+loadData();
 </script>
-
 </body>
 </html>
 
