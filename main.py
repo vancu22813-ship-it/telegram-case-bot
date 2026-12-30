@@ -1,7 +1,14 @@
-
 import os
 import sqlite3
-from datetime import date
+import json
+import hmac
+import hashlib
+import threading
+from datetime import date, datetime, timezone
+from urllib.parse import parse_qsl
+
+from flask import Flask, request, jsonify
+from waitress import serve
 
 from telegram import (
     Update,
@@ -21,6 +28,8 @@ TOKEN = os.getenv("BOT_TOKEN")
 DB = "bot.db"
 
 APP_URL = "https://vancu22813-ship-it.github.io/telegram-case-bot/"
+
+web = Flask(__name__)
 
 
 def setup():
@@ -61,6 +70,81 @@ def change_stars(uid, amount):
             "UPDATE users SET stars=stars+? WHERE id=?",
             (amount, uid)
         )
+
+
+def validate_telegram_data(init_data):
+    if not TOKEN or not init_data:
+        return None
+
+    try:
+        values = dict(parse_qsl(init_data))
+        received_hash = values.pop("hash", None)
+
+        if not received_hash:
+            return None
+
+        data_check_string = "\n".join(
+            f"{key}={value}"
+            for key, value in sorted(values.items())
+        )
+
+        secret_key = hmac.new(
+            b"WebAppData",
+            TOKEN.encode(),
+            hashlib.sha256
+        ).digest()
+
+        calculated_hash = hmac.new(
+            secret_key,
+            data_check_string.encode(),
+            hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(calculated_hash, received_hash):
+            return None
+
+        auth_date = int(values.get("auth_date", "0"))
+        now = int(datetime.now(timezone.utc).timestamp())
+
+        if auth_date <= 0 or now - auth_date > 86400:
+            return None
+
+        user = json.loads(values.get("user", "{}"))
+
+        if not user.get("id"):
+            return None
+
+        return user
+
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+@web.route("/health")
+def health():
+    return "STARS UPGRADER server is running!"
+
+
+@web.route("/api/balance", methods=["POST"])
+def api_balance():
+    data = request.get_json(silent=True) or {}
+    user = validate_telegram_data(data.get("initData", ""))
+
+    if not user:
+        return jsonify({"error": "Invalid Telegram data"}), 401
+
+    uid = int(user["id"])
+    stars, level, task_done, last_case = get_user(uid)
+
+    return jsonify({
+        "balance": stars,
+        "level": level
+    })
+
+
+def start_web_server():
+    port = int(os.environ.get("PORT", 8080))
+    serve(web, host="0.0.0.0", port=port)
 
 
 def menu():
@@ -185,6 +269,11 @@ def main():
         raise RuntimeError("BOT_TOKEN не найден!")
 
     setup()
+
+    threading.Thread(
+        target=start_web_server,
+        daemon=True
+    ).start()
 
     app = Application.builder().token(TOKEN).build()
 
