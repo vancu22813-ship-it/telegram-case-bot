@@ -1,450 +1,559 @@
+
 import os
 import json
 import hmac
 import hashlib
 import sqlite3
+import random
 import threading
-import time
+from datetime import datetime, timezone
 from urllib.parse import parse_qsl
 
 from flask import Flask, request, jsonify
+from flask_cors import CORS
 from waitress import serve
+from telegram import Update, WebAppInfo, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, ContextTypes
 
-from telegram import (
-    Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    WebAppInfo,
-)
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    ContextTypes,
-)
-
-# =========================
-# ОСНОВНЫЕ НАСТРОЙКИ
-# =========================
+# ---------------- CONFIG ----------------
 
 TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_IDS = {8956416314}
-
-APP_URL = "https://vancu22813-ship-it.github.io/telegram-case-bot/"
 DB = os.getenv("DB_PATH", "bot.db")
+ADMIN_ID = 8956416314
+APP_URL = "https://vancu22813-ship-it.github.io/telegram-case-bot/"
 
-if not TOKEN:
-    raise RuntimeError("Не задан BOT_TOKEN в Railway Variables")
+app = Flask(__name__)
+CORS(app, origins=[APP_URL])
 
-GIFTS = {
-    "bear": {"name": "Мишка", "emoji": "🧸", "price": 15},
-    "heart": {"name": "Сердечко", "emoji": "❤️", "price": 15},
-    "gift": {"name": "Подарок", "emoji": "🎁", "price": 25},
-    "rose": {"name": "Роза", "emoji": "🌹", "price": 25},
-    "cake": {"name": "Торт", "emoji": "🎂", "price": 50},
-    "rocket": {"name": "Ракета", "emoji": "🚀", "price": 50},
-    "trophy": {"name": "Кубок", "emoji": "🏆", "price": 100},
-    "ring": {"name": "Колечко", "emoji": "💍", "price": 100},
+# Все звёзды и предметы здесь виртуальные.
+CATALOG = {
+    "pepe": ("Плюш Пепа", 14000000),
+    "hat": ("Новогодняя шапка", 2000),
+    "gloves": ("Новогодние перчатки", 5000),
+    "torch": ("Факел", 500),
+    "button_b": ("Клавиша B", 50000),
+    "bear": ("Мишка", 15),
+    "heart": ("Сердечко", 15),
+    "gift": ("Подарок", 25),
+    "rose": ("Роза", 25),
+    "cake": ("Тортик", 50),
+    "rocket": ("Ракета", 50),
+    "trophy": ("Кубок", 100),
+    "ring": ("Колечко", 100),
 }
 
-web = Flask(__name__)
+# Бесплатный ежедневный кейс.
+DAILY_REWARDS = [
+    ("stars", 1, 35),
+    ("stars", 10, 25),
+    ("stars", 25, 15),
+    ("stars", 100, 5),
+    ("item", "torch", 15),
+    ("item", "hat", 4),
+    ("item", "gloves", 0.9),
+    ("item", "button_b", 0.0999999),
+    ("item", "pepe", 0.0000001),
+]
 
+# Фиксированные обмены: никаких случайных проигрышей.
+RECIPES = {
+    ("torch", "hat", "regular"): 1500,
+    ("hat", "gloves", "regular"): 3000,
+    ("gloves", "button_b", "regular"): 40000,
+    ("torch", "hat", "newyear"): 1500,
+    ("hat", "gloves", "newyear"): 3000,
+}
 
-# =========================
-# БАЗА ДАННЫХ
-# =========================
+# ---------------- DATABASE ----------------
 
-def connect_db():
-    con = sqlite3.connect(DB, timeout=30)
+def connect():
+    con = sqlite3.connect(DB, timeout=20)
     con.row_factory = sqlite3.Row
     return con
 
 
 def setup_db():
-    with connect_db() as con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY,
-                username TEXT,
-                first_name TEXT,
-                stars INTEGER DEFAULT 0,
-                level INTEGER DEFAULT 1,
-                invited_by INTEGER,
-                created_at INTEGER
-            )
+    with connect() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY,
+            username TEXT DEFAULT '',
+            first_name TEXT DEFAULT '',
+            stars REAL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS inventory (
+            user_id INTEGER NOT NULL,
+            gift_id TEXT NOT NULL,
+            amount INTEGER DEFAULT 0,
+            PRIMARY KEY (user_id, gift_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS daily_bonus (
+            user_id INTEGER PRIMARY KEY,
+            claimed_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            reward INTEGER DEFAULT 0,
+            active INTEGER DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS task_submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            task_id INTEGER NOT NULL,
+            proof TEXT DEFAULT '',
+            status TEXT DEFAULT 'pending',
+            UNIQUE(user_id, task_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS drops (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            username TEXT DEFAULT '',
+            reward TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            description TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
         """)
 
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS gifts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                gift_key TEXT NOT NULL,
-                created_at INTEGER NOT NULL
-            )
-        """)
-
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                description TEXT DEFAULT '',
-                reward INTEGER DEFAULT 2,
-                link TEXT DEFAULT '',
-                active INTEGER DEFAULT 1
-            )
-        """)
-
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS task_submissions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                task_id INTEGER NOT NULL,
-                status TEXT DEFAULT 'pending',
-                created_at INTEGER NOT NULL,
-                UNIQUE(user_id, task_id)
-            )
-        """)
-
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS daily_bonus (
-                user_id INTEGER PRIMARY KEY,
-                last_claim INTEGER NOT NULL
-            )
-        """)
-
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS referral_rewards (
-                invited_user INTEGER PRIMARY KEY,
-                inviter_user INTEGER NOT NULL,
-                created_at INTEGER NOT NULL
-            )
-        """)
-
-
-def register_user(user_id, username="", first_name="", inviter=None):
-    with connect_db() as con:
-        cur = con.execute("""
-            INSERT OR IGNORE INTO users
-            (id, username, first_name, stars, level, invited_by, created_at)
-            VALUES (?, ?, ?, 0, 1, ?, ?)
-        """, (
-            user_id,
-            username or "",
-            first_name or "",
-            inviter if inviter and inviter != user_id else None,
-            int(time.time()),
-        ))
-
-        if cur.rowcount == 1 and inviter and inviter != user_id:
-            inviter_exists = con.execute(
-                "SELECT id FROM users WHERE id = ?", (inviter,)
-            ).fetchone()
-
-            if inviter_exists:
+        # Миграция старой таблицы users.
+        columns = {
+            row["name"]
+            for row in con.execute("PRAGMA table_info(users)").fetchall()
+        }
+        for name, definition in [
+            ("username", "TEXT DEFAULT ''"),
+            ("first_name", "TEXT DEFAULT ''"),
+            ("stars", "REAL DEFAULT 0"),
+            ("created_at", "TEXT"),
+        ]:
+            if name not in columns:
                 con.execute(
-                    "UPDATE users SET stars = stars + 2 WHERE id = ?",
-                    (inviter,),
+                    f"ALTER TABLE users ADD COLUMN {name} {definition}"
                 )
-                con.execute("""
-                    INSERT OR IGNORE INTO referral_rewards
-                    (invited_user, inviter_user, created_at)
-                    VALUES (?, ?, ?)
-                """, (user_id, inviter, int(time.time())))
 
+
+setup_db()
+
+
+def log_activity(user_id, description):
+    with connect() as con:
+        con.execute(
+            "INSERT INTO activity(user_id, description) VALUES (?, ?)",
+            (user_id, description)
+        )
+
+
+def ensure_user(user_id, username="", first_name=""):
+    with connect() as con:
         con.execute("""
-            UPDATE users SET username = ?, first_name = ?
-            WHERE id = ?
-        """, (username or "", first_name or "", user_id))
+            INSERT INTO users(id, username, first_name)
+            VALUES (?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                username=excluded.username,
+                first_name=excluded.first_name
+        """, (user_id, username or "", first_name or ""))
 
 
-def get_user(user_id):
-    with connect_db() as con:
-        return con.execute(
-            "SELECT * FROM users WHERE id = ?", (user_id,)
-        ).fetchone()
+# ---------------- TELEGRAM AUTH ----------------
 
-
-def get_collection(user_id):
-    with connect_db() as con:
-        rows = con.execute("""
-            SELECT gift_key, COUNT(*) AS quantity
-            FROM gifts
-            WHERE user_id = ?
-            GROUP BY gift_key
-        """, (user_id,)).fetchall()
-
-    result = []
-    for row in rows:
-        gift = GIFTS.get(row["gift_key"])
-        if gift:
-            result.append({
-                "key": row["gift_key"],
-                "name": gift["name"],
-                "emoji": gift["emoji"],
-                "quantity": row["quantity"],
-            })
-    return result
-
-
-def get_referral_count(user_id):
-    with connect_db() as con:
-        row = con.execute("""
-            SELECT COUNT(*) AS total
-            FROM referral_rewards WHERE inviter_user = ?
-        """, (user_id,)).fetchone()
-    return row["total"]
-
-
-# =========================
-# ПРОВЕРКА TELEGRAM MINI APP
-# =========================
-
-def validate_telegram_data(init_data):
-    if not init_data:
+def telegram_user():
+    init_data = request.headers.get("X-Telegram-Init-Data", "")
+    if not TOKEN or not init_data:
         return None
 
     try:
-        data = dict(parse_qsl(init_data, keep_blank_values=True))
-        received_hash = data.pop("hash", None)
-
+        values = dict(parse_qsl(init_data, keep_blank_values=True))
+        received_hash = values.pop("hash", "")
         if not received_hash:
             return None
 
-        auth_date = int(data.get("auth_date", "0"))
-        if time.time() - auth_date > 86400 or auth_date > time.time() + 60:
-            return None
-
-        data_check_string = "\n".join(
-            f"{key}={value}" for key, value in sorted(data.items())
+        data_check = "\n".join(
+            f"{key}={value}" for key, value in sorted(values.items())
         )
 
-        secret_key = hmac.new(
+        secret = hmac.new(
             b"WebAppData",
             TOKEN.encode(),
-            hashlib.sha256,
+            hashlib.sha256
         ).digest()
 
-        calculated_hash = hmac.new(
-            secret_key,
-            data_check_string.encode(),
-            hashlib.sha256,
+        calculated = hmac.new(
+            secret,
+            data_check.encode(),
+            hashlib.sha256
         ).hexdigest()
 
-        if not hmac.compare_digest(calculated_hash, received_hash):
+        if not hmac.compare_digest(calculated, received_hash):
             return None
 
-        user_data = json.loads(data["user"])
-        return user_data
+        import time
+        auth_date = int(values.get("auth_date", "0"))
+        if time.time() - auth_date > 86400:
+            return None
+
+        user = json.loads(values.get("user", "{}"))
+        user_id = int(user["id"])
+        ensure_user(
+            user_id,
+            user.get("username", ""),
+            user.get("first_name", "")
+        )
+        return user
 
     except Exception:
         return None
 
 
-def authorized_user():
-    body = request.get_json(silent=True) or {}
-    init_data = body.get("initData", "")
-    telegram_user = validate_telegram_data(init_data)
-
-    if not telegram_user:
-        return None
-
-    user_id = int(telegram_user["id"])
-    register_user(
-        user_id,
-        telegram_user.get("username", ""),
-        telegram_user.get("first_name", ""),
-    )
-    return user_id
+def require_user():
+    user = telegram_user()
+    if not user:
+        return None, (jsonify({"error": "Открой сайт через Telegram-бота"}), 401)
+    return user, None
 
 
-def admin_required(user_id):
-    return user_id in ADMIN_IDS
+def require_admin(user):
+    return bool(user and int(user.get("id", 0)) == ADMIN_ID)
 
 
-# =========================
-# CORS
-# =========================
+# ---------------- BASIC API ----------------
 
-@web.after_request
-def add_cors(response):
-    response.headers["Access-Control-Allow-Origin"] = (
-        "https://vancu22813-ship-it.github.io"
-    )
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    return response
-
-
-@web.route("/health", methods=["GET"])
+@app.get("/health")
 def health():
-    return jsonify({"status": "ok", "message": "STARS UPGRADER работает"})
+    return jsonify({"status": "ok", "message": "бот активен"})
 
 
-# =========================
-# ДАННЫЕ ПОЛЬЗОВАТЕЛЯ
-# =========================
-
-@web.route("/api/data", methods=["POST", "OPTIONS"])
-@web.route("/api/balance", methods=["POST", "OPTIONS"])
+@app.get("/api/data")
 def api_data():
-    if request.method == "OPTIONS":
-        return "", 204
+    user, error = require_user()
+    if error:
+        return error
 
-    user_id = authorized_user()
-    if not user_id:
-        return jsonify({"error": "Не удалось проверить Telegram"}), 401
+    uid = int(user["id"])
 
-    user = get_user(user_id)
-
-    return jsonify({
-        "id": user["id"],
-        "username": user["username"],
-        "first_name": user["first_name"],
-        "stars": user["stars"],
-        "level": user["level"],
-        "gifts": get_collection(user_id),
-        "referrals": get_referral_count(user_id),
-        "gift_catalog": GIFTS,
-    })
-
-
-# =========================
-# ПОКУПКА ВИРТУАЛЬНОГО ПОДАРКА
-# =========================
-
-@web.route("/api/gift/redeem", methods=["POST", "OPTIONS"])
-def redeem_gift():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    user_id = authorized_user()
-    if not user_id:
-        return jsonify({"error": "Ошибка авторизации"}), 401
-
-    body = request.get_json(silent=True) or {}
-    gift_key = body.get("gift")
-
-    if gift_key not in GIFTS:
-        return jsonify({"error": "Такого подарка нет"}), 400
-
-    gift = GIFTS[gift_key]
-    price = gift["price"]
-
-    with connect_db() as con:
-        con.execute("BEGIN IMMEDIATE")
-        user = con.execute(
-            "SELECT stars FROM users WHERE id = ?", (user_id,)
+    with connect() as con:
+        account = con.execute(
+            "SELECT * FROM users WHERE id=?", (uid,)
         ).fetchone()
 
-        if not user or user["stars"] < price:
-            return jsonify({"error": "Недостаточно звёзд"}), 400
+        items = con.execute(
+            "SELECT gift_id, amount FROM inventory WHERE user_id=? AND amount>0",
+            (uid,)
+        ).fetchall()
 
-        con.execute(
-            "UPDATE users SET stars = stars - ? WHERE id = ?",
-            (price, user_id),
-        )
-        con.execute("""
-            INSERT INTO gifts (user_id, gift_key, created_at)
-            VALUES (?, ?, ?)
-        """, (user_id, gift_key, int(time.time())))
+        tasks = con.execute(
+            "SELECT id, title, reward FROM tasks WHERE active=1"
+        ).fetchall()
 
-        new_balance = user["stars"] - price
+    collection = [
+        {"id": row["gift_id"], "amount": row["amount"]}
+        for row in items
+    ]
+
+    gifts = [
+        {"id": key, "name": value[0], "price": value[1]}
+        for key, value in CATALOG.items()
+    ]
 
     return jsonify({
-        "success": True,
-        "message": "Подарок добавлен в коллекцию",
-        "stars": new_balance,
-        "gift": gift,
+        "balance": account["stars"],
+        "user": {
+            "id": uid,
+            "username": user.get("username", ""),
+            "first_name": user.get("first_name", "")
+        },
+        "collection": collection,
+        "gifts": gifts,
+        "tasks": [dict(row) for row in tasks],
+        "is_admin": require_admin(user)
     })
 
 
-# =========================
-# ЕЖЕДНЕВНЫЙ БОНУС
-# =========================
+@app.get("/api/balance")
+def api_balance():
+    user, error = require_user()
+    if error:
+        return error
 
-@web.route("/api/daily", methods=["POST", "OPTIONS"])
-def daily_bonus_api():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    user_id = authorized_user()
-    if not user_id:
-        return jsonify({"error": "Ошибка авторизации"}), 401
-
-    now = int(time.time())
-    with connect_db() as con:
+    with connect() as con:
         row = con.execute(
-            "SELECT last_claim FROM daily_bonus WHERE user_id = ?",
-            (user_id,),
+            "SELECT stars FROM users WHERE id=?", (user["id"],)
         ).fetchone()
 
-        if row and now - row["last_claim"] < 86400:
-            return jsonify({"error": "Бонус уже получен сегодня"}), 400
+    return jsonify({"balance": row["stars"] if row else 0})
+
+
+# ---------------- SHOP ----------------
+
+@app.post("/api/gift/redeem")
+def redeem_gift():
+    user, error = require_user()
+    if error:
+        return error
+
+    data = request.get_json(silent=True) or {}
+    gift_id = str(data.get("gift_id", ""))
+
+    if gift_id not in CATALOG:
+        return jsonify({"error": "Такого предмета нет"}), 400
+
+    name, price = CATALOG[gift_id]
+    uid = int(user["id"])
+
+    try:
+        with connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            account = con.execute(
+                "SELECT stars FROM users WHERE id=?", (uid,)
+            ).fetchone()
+
+            if not account or account["stars"] < price:
+                return jsonify({"error": "Недостаточно виртуальных звёзд"}), 400
+
+            con.execute(
+                "UPDATE users SET stars=stars-? WHERE id=?",
+                (price, uid)
+            )
+            con.execute("""
+                INSERT INTO inventory(user_id, gift_id, amount)
+                VALUES (?, ?, 1)
+                ON CONFLICT(user_id, gift_id)
+                DO UPDATE SET amount=amount+1
+            """, (uid, gift_id))
+
+            con.execute(
+                "INSERT INTO drops(user_id, username, reward) VALUES (?, ?, ?)",
+                (uid, user.get("username", ""), name)
+            )
+
+        log_activity(uid, f"Куплен предмет: {name}")
+        return jsonify({"ok": True, "message": "Предмет добавлен в коллекцию"})
+
+    except Exception:
+        return jsonify({"error": "Не удалось выполнить покупку"}), 500
+
+
+# ---------------- DAILY CASE ----------------
+
+@app.post("/api/daily")
+def daily_case():
+    user, error = require_user()
+    if error:
+        return error
+
+    uid = int(user["id"])
+    now = datetime.now(timezone.utc)
+
+    with connect() as con:
+        con.execute("BEGIN IMMEDIATE")
+        previous = con.execute(
+            "SELECT claimed_at FROM daily_bonus WHERE user_id=?",
+            (uid,)
+        ).fetchone()
+
+        if previous:
+            try:
+                last = datetime.fromisoformat(
+                    previous["claimed_at"].replace("Z", "+00:00")
+                )
+                seconds_left = 86400 - (now - last).total_seconds()
+                if seconds_left > 0:
+                    return jsonify({
+                        "error": "Кейс уже открыт",
+                        "seconds_left": int(seconds_left)
+                    }), 400
+            except Exception:
+                pass
+
+        kind, reward, _ = random.choices(
+            DAILY_REWARDS,
+            weights=[item[2] for item in DAILY_REWARDS],
+            k=1
+        )[0]
 
         con.execute("""
-            INSERT INTO daily_bonus (user_id, last_claim)
+            INSERT INTO daily_bonus(user_id, claimed_at)
             VALUES (?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET last_claim = excluded.last_claim
-        """, (user_id, now))
+            ON CONFLICT(user_id)
+            DO UPDATE SET claimed_at=excluded.claimed_at
+        """, (uid, now.isoformat()))
+
+        if kind == "stars":
+            con.execute(
+                "UPDATE users SET stars=stars+? WHERE id=?",
+                (reward, uid)
+            )
+            reward_text = f"{reward} виртуальных ⭐"
+        else:
+            con.execute("""
+                INSERT INTO inventory(user_id, gift_id, amount)
+                VALUES (?, ?, 1)
+                ON CONFLICT(user_id, gift_id)
+                DO UPDATE SET amount=amount+1
+            """, (uid, reward))
+            reward_text = CATALOG[reward][0]
 
         con.execute(
-            "UPDATE users SET stars = stars + 1 WHERE id = ?",
-            (user_id,),
+            "INSERT INTO drops(user_id, username, reward) VALUES (?, ?, ?)",
+            (uid, user.get("username", ""), reward_text)
         )
-        user = con.execute(
-            "SELECT stars FROM users WHERE id = ?", (user_id,)
-        ).fetchone()
 
-    return jsonify({"success": True, "stars": user["stars"]})
+    log_activity(uid, f"Открыт бесплатный кейс: {reward_text}")
+    return jsonify({
+        "ok": True,
+        "reward": reward_text,
+        "type": kind,
+        "gift_id": reward if kind == "item" else None,
+        "stars": reward if kind == "stars" else 0
+    })
 
 
-# =========================
-# ЗАДАНИЯ
-# =========================
+# ---------------- FIXED UPGRADES ----------------
 
-@web.route("/api/tasks", methods=["POST", "OPTIONS"])
-def tasks_api():
-    if request.method == "OPTIONS":
-        return "", 204
+@app.post("/api/upgrade/exchange")
+def upgrade_exchange():
+    user, error = require_user()
+    if error:
+        return error
 
-    user_id = authorized_user()
-    if not user_id:
-        return jsonify({"error": "Ошибка авторизации"}), 401
+    data = request.get_json(silent=True) or {}
+    source = str(data.get("source_id", ""))
+    target = str(data.get("target_id", ""))
+    upgrade_type = str(data.get("upgrade_type", "regular"))
 
-    with connect_db() as con:
+    if source not in CATALOG or target not in CATALOG:
+        return jsonify({"error": "Неизвестный предмет"}), 400
+
+    recipe = RECIPES.get((source, target, upgrade_type))
+    if recipe is None:
+        return jsonify({"error": "Такой обмен не предусмотрен"}), 400
+
+    uid = int(user["id"])
+
+    try:
+        with connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+
+            owned = con.execute("""
+                SELECT amount FROM inventory
+                WHERE user_id=? AND gift_id=?
+            """, (uid, source)).fetchone()
+
+            account = con.execute(
+                "SELECT stars FROM users WHERE id=?", (uid,)
+            ).fetchone()
+
+            if not owned or owned["amount"] < 1:
+                return jsonify({"error": "У тебя нет исходного предмета"}), 400
+
+            if not account or account["stars"] < recipe:
+                return jsonify({"error": "Недостаточно виртуальных звёзд"}), 400
+
+            con.execute("""
+                UPDATE inventory SET amount=amount-1
+                WHERE user_id=? AND gift_id=?
+            """, (uid, source))
+
+            con.execute(
+                "UPDATE users SET stars=stars-? WHERE id=?",
+                (recipe, uid)
+            )
+
+            con.execute("""
+                INSERT INTO inventory(user_id, gift_id, amount)
+                VALUES (?, ?, 1)
+                ON CONFLICT(user_id, gift_id)
+                DO UPDATE SET amount=amount+1
+            """, (uid, target))
+
+        log_activity(
+            uid,
+            f"Обмен: {CATALOG[source][0]} → {CATALOG[target][0]}"
+        )
+        return jsonify({
+            "ok": True,
+            "message": "Обмен выполнен",
+            "source": source,
+            "target": target,
+            "cost": recipe
+        })
+
+    except Exception:
+        return jsonify({"error": "Ошибка обмена"}), 500
+
+
+# ---------------- DROPS ----------------
+
+@app.get("/api/drops")
+def get_drops():
+    user, error = require_user()
+    if error:
+        return error
+
+    with connect() as con:
         rows = con.execute("""
-            SELECT t.id, t.title, t.description, t.reward, t.link,
-                   s.status
-            FROM tasks t
-            LEFT JOIN task_submissions s
-              ON s.task_id = t.id AND s.user_id = ?
-            WHERE t.active = 1
-            ORDER BY t.id DESC
-        """, (user_id,)).fetchall()
+            SELECT username, reward, created_at
+            FROM drops
+            ORDER BY id DESC
+            LIMIT 30
+        """).fetchall()
+
+    return jsonify({"drops": [
+        {
+            "username": row["username"] or "Игрок",
+            "reward": row["reward"],
+            "created_at": row["created_at"]
+        }
+        for row in rows
+    ]})
+
+
+# ---------------- TASKS ----------------
+
+@app.get("/api/tasks")
+def get_tasks():
+    user, error = require_user()
+    if error:
+        return error
+
+    with connect() as con:
+        rows = con.execute("""
+            SELECT id, title, reward FROM tasks WHERE active=1
+        """).fetchall()
 
     return jsonify({"tasks": [dict(row) for row in rows]})
 
 
-@web.route("/api/task/submit", methods=["POST", "OPTIONS"])
+@app.post("/api/task/submit")
 def submit_task():
-    if request.method == "OPTIONS":
-        return "", 204
+    user, error = require_user()
+    if error:
+        return error
 
-    user_id = authorized_user()
-    if not user_id:
-        return jsonify({"error": "Ошибка авторизации"}), 401
-
-    body = request.get_json(silent=True) or {}
-    task_id = body.get("task_id")
-
+    data = request.get_json(silent=True) or {}
     try:
-        task_id = int(task_id)
+        task_id = int(data.get("task_id"))
     except (ValueError, TypeError):
         return jsonify({"error": "Неверное задание"}), 400
 
-    with connect_db() as con:
+    proof = str(data.get("proof", ""))[:1000]
+    uid = int(user["id"])
+
+    with connect() as con:
         task = con.execute(
-            "SELECT id FROM tasks WHERE id = ? AND active = 1",
-            (task_id,),
+            "SELECT id FROM tasks WHERE id=? AND active=1",
+            (task_id,)
         ).fetchone()
 
         if not task:
@@ -452,334 +561,267 @@ def submit_task():
 
         try:
             con.execute("""
-                INSERT INTO task_submissions
-                (user_id, task_id, status, created_at)
-                VALUES (?, ?, 'pending', ?)
-            """, (user_id, task_id, int(time.time())))
+                INSERT INTO task_submissions(user_id, task_id, proof)
+                VALUES (?, ?, ?)
+            """, (uid, task_id, proof))
         except sqlite3.IntegrityError:
             return jsonify({"error": "Заявка уже отправлена"}), 400
 
-    return jsonify({
-        "success": True,
-        "message": "Заявка отправлена администратору на проверку",
-    })
+    return jsonify({"ok": True, "message": "Отправлено на проверку"})
 
 
-# =========================
-# АДМИН: СПИСОК ПОЛЬЗОВАТЕЛЕЙ
-# =========================
+# ---------------- ADMIN ----------------
 
-@web.route("/api/admin/users", methods=["POST", "OPTIONS"])
+@app.get("/api/admin/users")
 def admin_users():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    user_id = authorized_user()
-    if not user_id or not admin_required(user_id):
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    with connect_db() as con:
+    with connect() as con:
         rows = con.execute("""
-            SELECT id, username, first_name, stars, level, created_at
-            FROM users ORDER BY created_at DESC
+            SELECT id, username, first_name, stars
+            FROM users ORDER BY id DESC LIMIT 200
         """).fetchall()
 
     return jsonify({"users": [dict(row) for row in rows]})
 
 
-# =========================
-# АДМИН: ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ
-# =========================
-
-@web.route("/api/admin/user", methods=["POST", "OPTIONS"])
-def admin_user_profile():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
+@app.get("/api/admin/user")
+def admin_user():
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    body = request.get_json(silent=True) or {}
     try:
-        target_id = int(body.get("user_id"))
+        uid = int(request.args.get("user_id"))
     except (ValueError, TypeError):
         return jsonify({"error": "Неверный ID"}), 400
 
-    user = get_user(target_id)
-    if not user:
+    with connect() as con:
+        row = con.execute(
+            "SELECT id, username, first_name, stars FROM users WHERE id=?",
+            (uid,)
+        ).fetchone()
+
+    if not row:
         return jsonify({"error": "Пользователь не найден"}), 404
 
-    return jsonify({
-        "id": user["id"],
-        "username": user["username"],
-        "first_name": user["first_name"],
-        "stars": user["stars"],
-        "level": user["level"],
-        "gifts": get_collection(target_id),
-        "referrals": get_referral_count(target_id),
-    })
+    return jsonify({"user": dict(row)})
 
 
-# =========================
-# АДМИН: НАЧИСЛЕНИЕ ЗВЁЗД
-# =========================
-
-@web.route("/api/admin/add-stars", methods=["POST", "OPTIONS"])
+@app.post("/api/admin/add-stars")
 def admin_add_stars():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    body = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True) or {}
 
     try:
-        target_id = int(body.get("user_id"))
-        amount = int(body.get("amount"))
+        uid = int(data.get("user_id"))
+        amount = int(data.get("amount"))
     except (ValueError, TypeError):
-        return jsonify({"error": "Проверь ID и количество звёзд"}), 400
+        return jsonify({"error": "Неверные данные"}), 400
 
-    if amount <= 0 or amount > 1000000:
+    if amount <= 0 or amount > 1000000000:
         return jsonify({"error": "Недопустимое количество"}), 400
 
-    with connect_db() as con:
-        cur = con.execute(
-            "UPDATE users SET stars = stars + ? WHERE id = ?",
-            (amount, target_id),
+    with connect() as con:
+        result = con.execute(
+            "UPDATE users SET stars=stars+? WHERE id=?",
+            (amount, uid)
         )
-        if cur.rowcount == 0:
+
+        if result.rowcount == 0:
             return jsonify({"error": "Пользователь не найден"}), 404
 
-    return jsonify({"success": True, "message": "Звёзды начислены"})
+    log_activity(uid, f"Начислено {amount} виртуальных звёзд администратором")
+    return jsonify({"ok": True})
 
 
-# =========================
-# АДМИН: СОЗДАНИЕ ЗАДАНИЯ
-# =========================
-
-@web.route("/api/admin/task/create", methods=["POST", "OPTIONS"])
+@app.post("/api/admin/task/create")
 def admin_create_task():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    body = request.get_json(silent=True) or {}
-    title = str(body.get("title", "")).strip()
-    description = str(body.get("description", "")).strip()
-    link = str(body.get("link", "")).strip()
+    data = request.get_json(silent=True) or {}
+    title = str(data.get("title", "")).strip()[:150]
 
     try:
-        reward = int(body.get("reward", 2))
+        reward = int(data.get("reward", 0))
     except (ValueError, TypeError):
         return jsonify({"error": "Неверная награда"}), 400
 
-    if not title or len(title) > 150 or reward < 1 or reward > 10000:
+    if not title or reward < 0 or reward > 1000000:
         return jsonify({"error": "Проверь название и награду"}), 400
 
-    with connect_db() as con:
-        cur = con.execute("""
-            INSERT INTO tasks (title, description, reward, link, active)
-            VALUES (?, ?, ?, ?, 1)
-        """, (title, description, reward, link))
-
-    return jsonify({"success": True, "task_id": cur.lastrowid})
-
-
-# =========================
-# АДМИН: УДАЛЕНИЕ ЗАДАНИЯ
-# =========================
-
-@web.route("/api/admin/task/delete", methods=["POST", "OPTIONS"])
-def admin_delete_task():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
-        return jsonify({"error": "Нет доступа"}), 403
-
-    body = request.get_json(silent=True) or {}
-
-    try:
-        task_id = int(body.get("task_id"))
-    except (ValueError, TypeError):
-        return jsonify({"error": "Неверный ID задания"}), 400
-
-    with connect_db() as con:
+    with connect() as con:
         con.execute(
-            "UPDATE tasks SET active = 0 WHERE id = ?", (task_id,)
+            "INSERT INTO tasks(title, reward) VALUES (?, ?)",
+            (title, reward)
         )
 
-    return jsonify({"success": True})
+    return jsonify({"ok": True})
 
 
-# =========================
-# АДМИН: ПРОВЕРКА ЗАДАНИЙ
-# =========================
-
-@web.route("/api/admin/task/pending", methods=["POST", "OPTIONS"])
-def admin_pending_tasks():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
+@app.post("/api/admin/task/delete")
+def admin_delete_task():
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    with connect_db() as con:
+    data = request.get_json(silent=True) or {}
+    try:
+        task_id = int(data.get("task_id"))
+    except (ValueError, TypeError):
+        return jsonify({"error": "Неверное задание"}), 400
+
+    with connect() as con:
+        con.execute("UPDATE tasks SET active=0 WHERE id=?", (task_id,))
+
+    return jsonify({"ok": True})
+
+
+@app.get("/api/admin/task/pending")
+def admin_pending_tasks():
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
+        return jsonify({"error": "Нет доступа"}), 403
+
+    with connect() as con:
         rows = con.execute("""
-            SELECT s.id, s.user_id, s.task_id, s.created_at,
+            SELECT s.id, s.user_id, s.task_id, s.proof,
                    t.title, t.reward
             FROM task_submissions s
-            JOIN tasks t ON t.id = s.task_id
-            WHERE s.status = 'pending'
-            ORDER BY s.created_at ASC
+            JOIN tasks t ON t.id=s.task_id
+            WHERE s.status='pending'
+            ORDER BY s.id DESC
         """).fetchall()
 
     return jsonify({"submissions": [dict(row) for row in rows]})
 
 
-@web.route("/api/admin/task/review", methods=["POST", "OPTIONS"])
+@app.post("/api/admin/task/review")
 def admin_review_task():
-    if request.method == "OPTIONS":
-        return "", 204
-
-    admin_id = authorized_user()
-    if not admin_id or not admin_required(admin_id):
+    user, error = require_user()
+    if error:
+        return error
+    if not require_admin(user):
         return jsonify({"error": "Нет доступа"}), 403
 
-    body = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True) or {}
 
     try:
-        submission_id = int(body.get("submission_id"))
+        submission_id = int(data.get("submission_id"))
     except (ValueError, TypeError):
         return jsonify({"error": "Неверная заявка"}), 400
 
-    approve = body.get("approve") is True
+    approve = bool(data.get("approve"))
 
-    with connect_db() as con:
+    with connect() as con:
         con.execute("BEGIN IMMEDIATE")
         submission = con.execute("""
             SELECT s.user_id, s.task_id, s.status, t.reward
             FROM task_submissions s
-            JOIN tasks t ON t.id = s.task_id
-            WHERE s.id = ?
+            JOIN tasks t ON t.id=s.task_id
+            WHERE s.id=?
         """, (submission_id,)).fetchone()
 
         if not submission or submission["status"] != "pending":
-            return jsonify({"error": "Заявка уже обработана или не найдена"}), 400
+            return jsonify({"error": "Заявка уже обработана или не найдена"}), 404
 
         status = "approved" if approve else "rejected"
         con.execute(
-            "UPDATE task_submissions SET status = ? WHERE id = ?",
-            (status, submission_id),
+            "UPDATE task_submissions SET status=? WHERE id=?",
+            (status, submission_id)
         )
 
         if approve:
             con.execute(
-                "UPDATE users SET stars = stars + ? WHERE id = ?",
-                (submission["reward"], submission["user_id"]),
+                "UPDATE users SET stars=stars+? WHERE id=?",
+                (submission["reward"], submission["user_id"])
             )
 
-    return jsonify({"success": True, "status": status})
+    return jsonify({"ok": True})
 
 
-# =========================
-# TELEGRAM-БОТ
-# =========================
+# ---------------- TELEGRAM BOT ----------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    inviter = None
+    tg_user = update.effective_user
+    ensure_user(tg_user.id, tg_user.username, tg_user.first_name)
 
-    if context.args:
-        arg = context.args[0]
-        if arg.startswith("ref_"):
-            try:
-                inviter = int(arg[4:])
-            except ValueError:
-                inviter = None
-
-    register_user(
-        user.id,
-        user.username or "",
-        user.first_name or "",
-        inviter,
-    )
-
-    keyboard = [[
+    keyboard = InlineKeyboardMarkup([[
         InlineKeyboardButton(
-            "⭐ Открыть STARS UPGRADER",
-            web_app=WebAppInfo(url=APP_URL),
+            "Открыть STARS UPGRADER",
+            web_app=WebAppInfo(url=APP_URL)
         )
-    ]]
+    ]])
 
     await update.message.reply_text(
-        "Добро пожаловать в STARS UPGRADER! ⭐\n\n"
-        "Здесь можно собирать виртуальные звёзды, "
-        "выполнять задания и пополнять свою коллекцию подарков.",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        "Добро пожаловать в STARS UPGRADER!\n"
+        "Здесь используются только внутренние виртуальные звёзды "
+        "и виртуальные предметы.",
+        reply_markup=keyboard
     )
 
 
-async def balance_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    user = get_user(update.effective_user.id)
-    if not user:
-        register_user(
-            update.effective_user.id,
-            update.effective_user.username or "",
-            update.effective_user.first_name or "",
-        )
-        user = get_user(update.effective_user.id)
+async def balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    ensure_user(
+        uid,
+        update.effective_user.username,
+        update.effective_user.first_name
+    )
+
+    with connect() as con:
+        row = con.execute(
+            "SELECT stars FROM users WHERE id=?", (uid,)
+        ).fetchone()
 
     await update.message.reply_text(
-        f"Твой баланс: ⭐ {user['stars']}\n"
-        f"Уровень: {user['level']}"
+        f"Твой баланс: {row['stars'] if row else 0} виртуальных ⭐"
     )
 
 
-async def admin_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    if update.effective_user.id not in ADMIN_IDS:
-        await update.message.reply_text("У тебя нет доступа.")
+async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id != ADMIN_ID:
+        await update.message.reply_text("Нет доступа.")
         return
 
     await update.message.reply_text(
-        "Администратор подтверждён.\n"
-        "Управление пользователями, заданиями и заявками "
-        "доступно через административный раздел приложения."
+        "Админ-панель доступна на сайте STARS UPGRADER."
     )
 
 
-def run_web():
-    port = int(os.getenv("PORT", "8080"))
-    serve(web, host="0.0.0.0", port=port)
-
-
-def main():
-    setup_db()
-
-    threading.Thread(target=run_web, daemon=True).start()
+def run_bot():
+    if not TOKEN:
+        print("BOT_TOKEN не задан в Railway Variables")
+        return
 
     application = Application.builder().token(TOKEN).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("balance", balance_command))
     application.add_handler(CommandHandler("admin", admin_command))
-
-    print("STARS UPGRADER запущен")
     application.run_polling()
 
 
+# ---------------- START SERVER ----------------
+
 if __name__ == "__main__":
-    main()
+    threading.Thread(target=run_bot, daemon=True).start()
+    serve(app, host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
